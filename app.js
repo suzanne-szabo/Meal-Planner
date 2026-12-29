@@ -43,6 +43,16 @@ function appendSlot(w,d){
  const last=slots(w,d).at(-1)
  return last==null?d:last+7
 }
+let storeMode=false
+function showStore(enabled){
+ storeMode=enabled
+ shopping=true
+ document.body.classList.toggle('store',enabled)
+ render()
+ el('book').scrollTop=0
+ window.scrollTo(0,0)
+}
+el('quickShop').onclick=()=>showStore(true)
 function render(){
  const scroll=shopping?el('book')?.scrollTop:0
  const w=week()
@@ -53,6 +63,11 @@ function render(){
  const keys=[]
  const all=groceries(meals,keys)
 
+ w.extras??={}
+ w.edits??={}
+ w.done??=Object.fromEntries(keys.map((key,i)=>[key,w.checked.includes(all[i])?all[i]:null]))
+ for(const [key,label] of Object.entries(w.extras)){keys.push(key);all.push(label)}
+ keys.forEach((key,i)=>{if(w.edits[key])all[i]=w.edits[key]})
  w.deleted??=[]
  const visible=keys.map((_,i)=>i).filter(i=>!w.deleted.includes(keys[i]))
  const items=visible.filter(i=>!w.excluded.includes(keys[i]))
@@ -201,10 +216,11 @@ next.onclick=()=>{day=0;offset++;render()}
 today.onclick=()=>{day=0;offset=0;render()}
 let moveGrocery
 function renderGroceries(w,all,keys,items,hidden){
- const aisles=['Produce','Dairy & eggs','Meat & seafood','Bakery','Pantry & other']
+ const aisles=['Produce','Dairy & eggs','Meat & seafood','Bakery','Pantry & other','Miscellaneous','Home','Personal Care',...(data.categories||[])]
  w.order??=[]
  w.aisles??={}
  const rank=i=>w.order.includes(keys[i])?w.order.indexOf(keys[i]):Infinity
+ const bought=i=>w.done[keys[i]]===all[i]
  const group=i=>w.aisles[keys[i]]??aisles.indexOf(aisle(all[i]))
  const groups=aisles.map((_,g)=>items.filter(i=>group(i)===g).sort((a,b)=>rank(a)-rank(b)))
  function commit(){save();render()}
@@ -223,23 +239,108 @@ function renderGroceries(w,all,keys,items,hidden){
  const others=groups[g].filter(n=>n!==i)
  move(i,g,target?others.indexOf(+target.dataset.grocery)+Number(after):others.length)
  }
+ const ordered=groups.flat()
+ const options=aisles.map((name,g)=>`<option value="${g}">${escapeText(name)}</option>`).join('')
+ function editItem(ids=[]){
+ const first=ids[0],merge=ids.length>1
+ const parts=ids.map(i=>all[i].match(/^(?:(\d+(?:\.\d+)?|\d+\/\d+)\s+)?(?:(cups?|tbsp|tsp|g|kg|oz|lbs?|ml|liters?|cans?|bags?|boxes|packs?)\s+)?(.+)$/i))
+ const [,qty='',unit='',name='']=parts[0]||[]
+ const sum=merge&&parts.every(p=>p[1]&&Number.isFinite(+p[1])&&(p[2]||'')===unit)
+ card.innerHTML=`<button class="close" onclick="card.close()">×</button>
+ <h2>${merge?'Combine items':ids.length?'Edit item':'Add item'}</h2>
+ ${merge?'<ul>'+ids.map(i=>'<li>'+escapeText(all[i])+'</li>').join('')+'</ul><p>Review the total. The combined item replaces these entries for this week and stays fixed when recipes change.</p>':''}
+ <form id="itemForm">
+ <label>Item<input required maxlength="150" id="itemName" placeholder="e.g. Dish soap"></label>
+ <div class="pair"><label>Quantity<input id="qty" maxlength="24" placeholder="Optional"></label><label>Unit<input id="unit" maxlength="32" placeholder="Optional"></label></div>
+ <label>Category <select id="cat">${options}<option value="-1">＋ New category</option></select></label>
+ <input hidden id="custom" placeholder="Category name" maxlength="40">
+ <button class="primary">${merge?'Combine':ids.length?'Save changes':'Add item'}</button></form>`
+ el('itemName').value=name
+ el('qty').value=sum?+parts.reduce((n,p)=>n+Number(p[1]),0).toFixed(3):merge?'':qty
+ el('unit').value=unit
+ const cat=el('cat')
+ cat.value=ids.length?group(first):5
+ cat.onchange=()=>{el('custom').hidden=cat.value!=='-1';el('custom').required=!el('custom').hidden}
+ el('itemForm').onsubmit=e=>{
+ e.preventDefault()
+ const label=['qty','unit','itemName'].map(id=>el(id).value.trim()).filter(Boolean).join(' ')
+ if(!el('itemName').value.trim())return el('itemName').focus()
+ let g=+cat.value
+ if(g===-1){
+ const category=el('custom').value.trim()
+ if(!category)return el('custom').focus()
+ g=aisles.findIndex(x=>x.toLowerCase()===category.toLowerCase())
+ if(g<0){(data.categories??=[]).push(category);g=aisles.length}
+ }
+ const key=ids.length===1?keys[first]:'extra-'+crypto.randomUUID()
+ const checked=ids.length&&ids.every(bought)
+ if(merge)w.deleted.push(...ids.map(i=>keys[i]))
+ if(key.startsWith('extra-'))w.extras[key]=label
+ else w.edits[key]=label
+ if(checked)w.done[key]=label
+ else delete w.done[key]
+ w.aisles[key]=g
+ card.close();commit()
+ }
+ card.showModal()
+ }
+ function chooseCombine(){
+ card.innerHTML='<button class="close" onclick="card.close()">×</button><h2>Combine items</h2><p>Select at least two items.</p>'+ordered.map(i=>`<label><input type="checkbox" value="${i}">${escapeText(all[i])}</label>`).join('')+'<button class="primary" id="review" disabled>Review total</button>'
+ const selected=()=>Array.from(card.querySelectorAll('input:checked'),x=>+x.value)
+ card.querySelectorAll('input').forEach(x=>x.onchange=()=>el('review').disabled=selected().length<2)
+ el('review').onclick=()=>{const ids=selected();card.close();editItem(ids)}
+ card.showModal()
+ }
+ function historyView(){
+ const trips=data.trips||[]
+ card.innerHTML='<button class="close" onclick="card.close()">×</button><h2>Shopping history</h2>'+(!trips.length?'<p>Use Save trip to keep a dated copy of your list.</p>':'<label>Trip <select id="trip"></select></label><label><input type="checkbox" id="onlyBought">Purchased only</label><div id="receipt"></div>')
+ if(trips.length){
+ const select=el('trip')
+ trips.forEach((t,i)=>select.add(new Option(new Date(t.time).toLocaleString(),i)))
+ function receipt(){
+ const lines=trips[select.value].lines.filter(x=>!el('onlyBought').checked||x.checked)
+ el('receipt').innerHTML=lines.map(x=>`<p>${x.checked?'✓':'○'} ${escapeText(x.label)} <small>· ${escapeText(x.category)}</small></p>`).join('')||'No purchased items.'
+ }
+ select.onchange=el('onlyBought').onchange=receipt
+ receipt()
+ }
+ card.showModal()
+ }
  function line(i,excluded=false){
- return `<div class="grocery" ${excluded?'':`draggable="true" data-grocery="${i}"`}>
- <label class="row">${excluded?'':`⠿ <input type="checkbox" value="${i}" ${w.checked.includes(all[i])?'checked':''}>`}<span>${escapeText(all[i])}</span></label>
+ return `<div class="grocery ${bought(i)&&!excluded?'bought':''}" ${excluded?'':`draggable="${!storeMode}" data-grocery="${i}"`}>
+ ${excluded?'':`<label class="tick"><input type="checkbox" value="${i}" ${bought(i)?'checked':''}></label>`}
+ <button class="itemText" data-edititem="${i}">${escapeText(all[i])}</button>
  <div class="actions">${excluded?'':`<button data-move="${i}">Move</button>`}<button data-exclude="${i}">${excluded?'Restore':'Exclude'}</button><button class="danger" data-delete="${i}">Delete</button></div></div>`
  }
  const panel=el('panel')
- panel.innerHTML=`<div class="list"><p>Drag dishes here to shop. Drag groceries to reorder or use Move to change aisles.</p>
- <h2>${items.filter(i=>!w.checked.includes(all[i])).length} items left</h2>
- ${groups.map((ids,g)=>ids.length?`<section data-group="${g}"><h3>${aisles[g]}</h3>${ids.map(i=>line(i)).join('')}</section>`:'').join('')}
- ${hidden.length?'<h3>Excluded this week</h3>'+hidden.map(i=>line(i,true)).join(''):''}</div>`
+ const count=()=>items.filter(i=>!bought(i)).length+' left'
+ panel.innerHTML=`<div class="list">
+ <div class="shopHead"><div class="bar"><h2 id="remain">${count()}</h2><button id="mode">${storeMode?'Exit shopping':'Shopping mode'}</button></div>
+ <div class="tools"><button class="primary" id="extra">＋ Item</button><button id="combine" ${items.length<2?'disabled':''}>Combine</button><button id="snapshot" ${items.length?'':'disabled'}>Save trip</button><button id="historyBtn">History</button></div></div>
+ <p>${storeMode?escapeText(el('range').textContent)+' · Tap a name to edit.':'Drag dishes here or add items directly. Tap a name to edit.'}</p>
+ ${groups.map((ids,g)=>ids.length?`<section data-group="${g}"><h3>${escapeText(aisles[g])}</h3>${ids.map(i=>line(i)).join('')}</section>`:'').join('')}
+ ${hidden.length&&!storeMode?'<h3>Excluded this week</h3>'+hidden.map(i=>line(i,true)).join(''):''}</div>`
+ panel.querySelectorAll('.tick input').forEach(box=>box.setAttribute('aria-label','Purchased '+all[box.value]))
  panel.onchange=e=>{
- const x=all[e.target.value]
- w.checked=e.target.checked?[...w.checked,x]:w.checked.filter(y=>y!==x)
- commit()
+ const i=e.target.value
+ if(e.target.checked)w.done[keys[i]]=all[i]
+ else delete w.done[keys[i]]
+ e.target.closest('.grocery').classList.toggle('bought',e.target.checked)
+ el('remain').textContent=count()
+ save()
  }
  panel.onclick=e=>{
  const a=e.target.dataset
+ if(e.target.id==='mode')return showStore(!storeMode)
+ if(e.target.id==='extra')return editItem()
+ if(e.target.id==='combine')return chooseCombine()
+ if(e.target.id==='historyBtn')return historyView()
+ if(e.target.id==='snapshot'){
+ const lines=ordered.map(i=>({label:all[i],category:aisles[group(i)],checked:bought(i)}))
+ ;(data.trips??=[]).unshift({time:Date.now(),lines})
+ save();historyView();return
+ }
+ if(a.edititem!=null)return editItem([+a.edititem])
  if(a.exclude!=null){
  const k=keys[a.exclude]
  w.excluded=w.excluded.includes(k)?w.excluded.filter(x=>x!==k):[...w.excluded,k]
@@ -248,12 +349,12 @@ function renderGroceries(w,all,keys,items,hidden){
  const i=+a.delete
  if(!confirm('Delete “'+all[i]+'” from this week’s list? This applies to all dishes this week. Recipes stay unchanged.'))return
  w.deleted.push(keys[i])
- w.checked=w.checked.filter(x=>x!==all[i])
+ delete w.done[keys[i]]
  commit()
  }else if(a.move!=null){
  const i=+a.move
  card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>Move ${escapeText(all[i])}</h2>
- <label>Aisle <select id="aisleChoice">${aisles.map((name,g)=>`<option value="${g}">${name}</option>`).join('')}</select></label>
+ <label>Aisle <select id="aisleChoice">${aisles.map((name,g)=>`<option value="${g}">${escapeText(name)}</option>`).join('')}</select></label>
  <label>Position <select id="positionChoice"></select></label><button class="primary" id="applyMove">Move item</button>`
  const choice=el('aisleChoice'),pos=el('positionChoice')
  choice.value=group(i)
