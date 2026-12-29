@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supper • Weekly menu</title><link rel="stylesheet" href="style.css">
+<header><strong>✳ Supper</strong><nav><button id="plan">Weekly menu</button><button id="shop">Shopping list</button></nav><button id="sync" hidden>Connect Google</button><small id="status">Saved locally</small></header>
+<main><section class="top"><div><small id="range"></small><h1 id="title"></h1></div><div><button id="prev" aria-label="Previous week">‹</button> <button id="today">This week</button> <button id="next" aria-label="Next week">›</button></div></section>
+<div id="content"></div></main>
+<dialog id="editor"><form id="form"><button type="button" class="close" onclick="editor.close()">×</button><h2 id="heading"></h2>
+<details><summary>Import from a website</summary><p>Try a public recipe link or load a saved HTML page.</p><input id="link" placeholder="https://…"><button id="fetchPage" type="button">Import link</button><input type="file" id="file" accept=".html,.htm"><p id="error"></p></details>
+<label>Recipe name<input id="dish" required maxlength="120"></label>
+<label>Ingredients · one per line<textarea id="ingredients" required rows="6" placeholder="2 eggs&#10;1/2 cup milk"></textarea></label>
+<label>Instructions<textarea id="method" rows="5"></textarea></label><button class="primary">Save recipe</button></form></dialog>
+<script src="core.js"></script><script src="firebase.js"></script><script src="app.js"></script></html>
