@@ -1,6 +1,6 @@
 # Supper
 
-Run `python -m http.server 8000` here and open http://localhost:8000 or publish the root of this directory with GitHub Pages. No build step.
+Run `python -m http.server 3000` here and open http://localhost:3000 or publish the root of this directory with GitHub Pages. No build step.
 
 Choose a day and press Add beside a recipe. Click a recipe name in Recipes to edit it. Each recipe makes one batch. Use consistent ingredient names and units such as "1/2 cup rice". Matching names and units combine. Aisles are estimates. The importer reads schema.org Recipe JSON-LD in accessible pages or saved HTML. Review before saving.
 
