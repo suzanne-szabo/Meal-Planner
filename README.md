@@ -14,3 +14,12 @@ Choose a day and press Add beside a recipe. Drag a recipe onto any day or use Ad
 ## Next design pass
 
 Test recipe capture on favorite sites and refine ingredient grouping. For sites blocking browser access, consider a bookmarklet to copy structured recipe data without a server.
+
+## Planned shopping list features
+
+- [ ] **Mobile shopping mode.** Show the checklist full screen with larger text and generous tap targets. Tap a checkbox to grey out a purchased item, then tap again to restore it. Keep the item in place and preserve the scroll position.
+- [ ] **Shopping history.** Save a dated copy of each trip, including quantities and checkmarks. Reopen the last trip or an older list and filter to purchased items. Later menu edits should leave saved trips unchanged.
+- [ ] **Standalone items.** Quickly add an item, optional quantity and category without selecting a recipe. Keep these entries when the meal plan changes.
+- [ ] **More categories.** Add Miscellaneous, Home and Personal Care alongside the grocery aisles. Allow custom categories and moving items between them.
+- [ ] **Edit any item.** Tap the item name to change its name, quantity, unit or category without toggling the checkbox or editing the original recipe.
+- [ ] **Combine duplicates manually.** Select two or more entries that automatic grouping missed, review the combined name, quantity and unit, then confirm a single shopping entry. For example, combine “1 onion” and “2 onions” into “3 onions”.
