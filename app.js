@@ -38,33 +38,59 @@ function aisle(line){
 function render(){
  const w=week()
  w.batch??={}
- w.skip??={}
- const meals=Object.entries(w.menu).flatMap(([i,id])=>w.skip[i]?[]:Array(w.batch[i]||1).fill(data.recipes[id]))
- const items=groceries(meals)
+ w.included??={}
+ w.excluded??=[]
+ const meals=Object.entries(w.menu).flatMap(([i,id])=>w.included[i]?Array(w.batch[i]||1).fill(data.recipes[id]):[])
+ const keys=[]
+ const all=groceries(meals,keys)
+ const items=all.filter((_,i)=>!w.excluded.includes(keys[i]))
  const fmt=i=>date(i).toLocaleDateString('en-US',{month:'short',day:'numeric'})
  el('range').textContent=fmt(0)+' – '+fmt(6)+', '+date(6).getFullYear()
  el('title').textContent=offset?'Weekly menu':'This week’s menu'
- content.innerHTML=`<article><div class="bar"><h2>Dinners</h2><small>${Object.keys(w.menu).length} of 7 planned</small></div>
+ content.innerHTML=`<article><div class="bar"><h2>Dinners</h2><small>${Object.keys(w.menu).filter(k=>k<7).length} of 7 planned</small></div>
  ${Array.from({length:7},(_,i)=>{
+ // Main slots are 0–6. Each additional side is one multiple of seven above its day.
+ const sides=Object.keys(w.menu).map(Number).filter(k=>k>=7&&k%7===i)
+ let next=i+7
+ while(next in w.menu)next+=7
+ return `<section class="dinner ${day%7===i?'current':''}">
+ <button class="date plain" data-day="${i}">${date(i).toLocaleDateString('en-US',{weekday:'short'})}<span>${date(i).getDate()}</span></button>
+ <div>${[i,...sides].map(i=>{
  const r=data.recipes[w.menu[i]]
  return `<div data-slot="${i}" class="row slot ${day===i?'selected':''}">
- <button class="date plain" data-day="${i}">${date(i).toLocaleDateString('en-US',{weekday:'short'})} ${date(i).getDate()}</button>
+ ${sides.length?`<small>${i<7?'Main':'Side'}</small>`:''}
  ${r?`<div draggable="true" data-meal="${i}" class="meal">
  <button class="plain" data-view="${w.menu[i]}" data-from="${i}">⠿  ${escapeText(r.name)}</button>
  <div><select aria-label="Batch size" data-size="${i}">${[1,2,3].map(n=>`<option value="${n}" ${n===(w.batch[i]||1)?'selected':''}>${n}×</option>`).join('')}</select>
- <button class="plain" data-list="${i}" title="Toggle shopping list">${w.skip[i]?'+ Add to list':'✓ On list'}</button></div></div>
- <button aria-label="Remove dinner" data-remove="${i}">×</button>`:`<button class="empty" data-day="${i}">＋ Choose or drop a recipe</button>`}
+ <button class="plain" data-list="${i}" title="Toggle shopping list">${!w.included[i]?'+ Add to list':'✓ On list'}</button></div></div>
+ <button aria-label="Remove dish" data-remove="${i}">×</button>`:`<button class="empty" data-day="${i}">＋ Choose or drop a recipe</button>`}
  </div>`
+ }).join('')}
+ ${i in w.menu?`<button class="side" data-slot="${next}" data-day="${next}">${day===next?'Drop a side here':'＋ Add side'}</button>`:''}
+ </div></section>`
  }).join('')}</article>
  <article id="book"><nav><button id="plan" class="${shopping?'':'active'}">Recipes</button><button id="shop" class="${shopping?'active':''}">Shopping list · ${items.length}</button></nav><div id="panel"></div></article>`
  if(shopping){
  const groups=Object.groupBy(items,aisle)
- el('panel').innerHTML='<div class="list"><p>Planned meals are included automatically. Drop an excluded meal here to add it back.</p><h2>'+items.filter(x=>!w.checked.includes(x)).length+' items left</h2>'+Object.entries(groups).map(([group,lines])=>'<h3>'+group+'</h3>'+lines.map(x=>'<label class="row"><input type="checkbox" value="'+items.indexOf(x)+'" '+(w.checked.includes(x)?'checked':'')+'><span>'+escapeText(x)+'</span></label>').join('')).join('')+'</div>'
+ const hidden=all.filter((_,i)=>w.excluded.includes(keys[i]))
+ function line(x,restore=false){
+ const n=all.indexOf(x)
+ return `<div class="grocery"><label class="row">${restore?'':`<input type="checkbox" value="${items.indexOf(x)}" ${w.checked.includes(x)?'checked':''}>`}<span>${escapeText(x)}</span></label><button class="plain" data-exclude="${n}">${restore?'Restore':'Exclude'}</button></div>`
+ }
+ el('panel').innerHTML=`<div class="list"><p>Drag a main or side here, or tap “Add to list” on a dish.</p>
+ <h2>${items.filter(x=>!w.checked.includes(x)).length} items left</h2>
+ ${Object.entries(groups).map(([group,lines])=>`<h3>${group}</h3>${lines.map(x=>line(x)).join('')}`).join('')}
+ ${hidden.length?'<h3>Excluded this week</h3>'+hidden.map(x=>line(x,true)).join(''):''}</div>`
+ content.querySelectorAll('[data-exclude]').forEach(button=>button.onclick=()=>{
+ const key=keys[button.dataset.exclude]
+ w.excluded=w.excluded.includes(key)?w.excluded.filter(x=>x!==key):[...w.excluded,key]
+ save();render()
+ })
  content.querySelectorAll('input').forEach(box=>box.onchange=()=>{const x=items[box.value];w.checked=box.checked?[...w.checked,x]:w.checked.filter(y=>y!==x);save();render()})
  return
  }
  el('panel').innerHTML='<div class="bar"><h2>Recipe box</h2><button class="primary" id="add">＋ New recipe</button></div><input id="search" placeholder="Search recipes or ingredients"><small id="target"></small><div id="results"></div>'
- el('target').textContent='Drag to a day or add to '+date(day).toLocaleDateString('en-US',{weekday:'long'})
+ el('target').textContent='Drag to a day or add to '+date(day%7).toLocaleDateString('en-US',{weekday:'long'})+(day>=7?' · side':' · main')
  el('search').value=query
  el('search').oninput=e=>{query=e.target.value;filter()}
  el('add').onclick=()=>edit()
@@ -76,8 +102,8 @@ function filter(){
 function assign(i,id){
  const w=week()
  w.menu[i]=id
- delete w.batch[i];delete w.skip[i]
- day=i
+ delete w.batch[i];delete w.included[i]
+ day=i%7
  for(let j=1;j<7;j++)if(!((i+j)%7 in w.menu)){day=(i+j)%7;break}
  save();render()
 }
@@ -94,8 +120,8 @@ content.onclick=e=>{
  if(button.id==='plan'||button.id==='shop')shopping=button.id==='shop'
  else if('view'in a)return view(+a.view,a.from)
  else if('day'in a){day=+a.day;shopping=false}
- else if('list'in a){w.skip[a.list]=!w.skip[a.list];save()}
- else if('remove'in a){day=+a.remove;delete w.menu[day];save()}
+ else if('list'in a){w.included[a.list]=!w.included[a.list];save()}
+ else if('remove'in a){day=a.remove%7;delete w.menu[a.remove];delete w.included[a.remove];delete w.batch[a.remove];save()}
  else if('pick'in a){assign(day,+a.pick);if(innerWidth<761)el('title').scrollIntoView();return}
  else return
  render()
@@ -125,7 +151,7 @@ content.ondrop=e=>{
  if(!dest)return
  e.preventDefault()
  if(drag.recipe!=null)assign(+dest.dataset.slot,+drag.recipe)
- else{delete week().skip[drag.meal];shopping=true;save();render()}
+ else{week().included[drag.meal]=true;shopping=true;save();render()}
  drag=null
 }
 function fill(r){dish.value=r.name;ingredients.value=r.ingredients.join('\n');method.value=r.method||''}
@@ -155,7 +181,7 @@ fetchPage.onclick=()=>loadPage(async()=>{
  return response.text()
 })
 el('file').onchange=e=>loadPage(()=>e.target.files[0].text())
-prev.onclick=()=>{offset--;render()}
-next.onclick=()=>{offset++;render()}
-today.onclick=()=>{offset=0;render()}
+prev.onclick=()=>{day=0;offset--;render()}
+next.onclick=()=>{day=0;offset++;render()}
+today.onclick=()=>{day=0;offset=0;render()}
 render()
