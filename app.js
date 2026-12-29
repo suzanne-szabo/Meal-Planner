@@ -7,23 +7,112 @@ let data=JSON.parse(localStorage.getItem('supper')||'null')||{weeks:{},recipes:[
  ['Spinach omelette',['3 eggs','50 g spinach','1 tbsp olive oil'],'Wilt spinach in oil. Add beaten eggs and cook until set.']
 ].map(([name,ingredients,method])=>({name,ingredients,method}))}
 let cloud,offset=0,day=0,shopping=false,editing,query=''
+const syncButton=el('sync')
+const syncStatus=text=>el('status').textContent=text
+let baseline,stopWatch,busy=false,waiting=false
 function save(){
- const value=JSON.stringify(data)
+ localStorage.setItem('supper',JSON.stringify(data))
+ if(cloud)flush()
+ else localStorage.removeItem('saucyLive')
+}
+function applyCloud(value){
+ const y=window.scrollY
+ data=JSON.parse(value)
  localStorage.setItem('supper',value)
- if(cloud)cloud.write(value).catch(()=>el('status').textContent='Sync failed · saved locally')
+ render()
+ window.scrollTo(0,y)
 }
-el('sync').hidden=!config
-el('sync').onclick=async()=>{
- try{
- if(cloud){await cloud.logout();cloud=null;el('sync').textContent='Connect Google';el('status').textContent='Saved locally';return}
- const c=await connect()
- if(c.saved&&c.saved!==JSON.stringify(data)){
- if(!confirm('Replace this browser’s menu with the saved Google account menu?'))return
- data=JSON.parse(c.saved)
+function pauseSync(error){
+ stopWatch?.()
+ cloud=null
+ localStorage.removeItem('saucyLive')
+ syncButton.textContent='Connect Google'
+ syncStatus('Sync paused · saved locally')
+ if(error.message==='conflict')alert('Both devices changed the same data. Your copy is saved here. Review your changes before reconnecting and loading the cloud copy.')
+}
+function listen(){
+ stopWatch?.()
+ const active=cloud
+ stopWatch=active.watch(value=>{
+  if(active!==cloud||busy||!value)return
+  if(value===baseline){syncStatus('Synced');return}
+  if(document.querySelector('dialog[open]')||drag){waiting=true;return}
+  baseline=value
+  applyCloud(value)
+  syncStatus('Synced')
+ },pauseSync)
+}
+function resumeUpdates(){
+ if(waiting&&cloud&&!busy&&!document.querySelector('dialog[open]')){
+  waiting=false
+  listen()
  }
- cloud=c;save();render();el('sync').textContent='Disconnect';el('status').textContent='Sync enabled'
- }catch{alert('Connection failed. Check sign-in and Firestore permissions.')}
 }
+document.addEventListener('close',resumeUpdates,true)
+document.addEventListener('dragend',()=>setTimeout(resumeUpdates))
+async function flush(){
+ if(busy)return
+ busy=true
+ stopWatch?.()
+ syncButton.disabled=true
+ syncStatus('Saving…')
+ localStorage.removeItem('saucyLive')
+ try{
+  while(true){
+   const sent=JSON.stringify(data)
+   baseline=await cloud.write(baseline,sent)
+   const latest=JSON.stringify(data)
+   if(latest===sent){
+    if(baseline!==sent)applyCloud(baseline)
+    break
+   }
+   if(baseline!==sent)applyCloud(JSON.stringify(reconcile(JSON.parse(sent),data,JSON.parse(baseline))))
+  }
+  localStorage.setItem('saucyLive','yes')
+  syncStatus('Synced')
+ }catch(error){pauseSync(error)}
+ finally{busy=false;syncButton.disabled=false}
+ if(cloud)listen()
+}
+syncButton.hidden=!config
+async function startSync(auto=false){
+ syncButton.disabled=true
+ const initial=JSON.stringify(data)
+ syncStatus('Connecting…')
+ try{
+  if(cloud){
+   stopWatch?.()
+   const active=cloud
+   cloud=null
+   localStorage.removeItem('saucyLive')
+   syncButton.textContent='Connect Google'
+   syncStatus('Saved locally')
+   await active.logout()
+   return
+  }
+  const c=await connect(auto)
+  if(initial!==JSON.stringify(data)||document.querySelector('dialog[open]'))throw Error('Local edits')
+  if(c.saved&&c.saved!==initial){
+   if(!auto&&localStorage.getItem('supper')&&!confirm('Load your Google account list? This replaces the local copy on this device. Cancel to keep it.')){
+    syncStatus('Saved locally');return
+   }
+   applyCloud(c.saved)
+  }
+  cloud=c
+  baseline=c.saved
+  syncButton.textContent='Disconnect'
+  if(!baseline){await flush();return}
+  localStorage.setItem('saucyLive','yes')
+  listen()
+  syncStatus('Synced')
+ }catch(error){
+  syncStatus('Saved locally · reconnect')
+  if(!auto)alert('Could not sync. '+(error.code||error.message))
+ }finally{syncButton.disabled=false}
+}
+syncButton.onclick=()=>startSync()
+window.addEventListener('offline',()=>{if(cloud)syncStatus('Offline · saved locally')})
+window.addEventListener('online',()=>{if(cloud&&!busy){syncStatus('Refreshing…');listen()}})
 function date(i){
  const d=new Date()
  d.setDate(d.getDate()-(d.getDay()+6)%7+offset*7+i)
@@ -397,3 +486,5 @@ function renderGroceries(w,all,keys,items,hidden){
  }
 }
 render()
+
+if(config&&localStorage.getItem('saucyLive'))startSync(true)
