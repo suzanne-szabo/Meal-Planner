@@ -7,7 +7,7 @@ Choose a day and press Add beside a recipe. Drag a recipe onto any day or use Ad
 ## Optional personal Firebase setup
 
 1. Create a separate Spark project, register a web app, enable Google authentication, authorize your username.github.io domain and create a Firestore database in production mode.
-2. Replace null in firebase.js with the public Firebase web config object. Never include service account keys.
+2. The public Firebase web configuration is already set for meal-planner-e97cd. Never include service account keys.
 3. Use Connect Google on the hosted page. The initial database read should fail while rules deny access. Copy your UID from Firebase Authentication → Users. Replace the placeholder in firestore.rules and publish those rules in the new project's Firestore console. Connect again. Avoid replacing rules in a shared project.
 4. Connect each time you open the app to load the cloud copy and enable writes. First connection seeds an empty account from this browser. Disconnect leaves the local copy. Use a private device. One document stores the whole collection (1 MiB limit). Use one device at a time and reconnect before editing on another device. Concurrent edits can overwrite each other.
 
