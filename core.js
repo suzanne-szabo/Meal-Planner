@@ -1,7 +1,8 @@
 function groceries(recipes){
  const totals=new Map()
  for(const recipe of recipes) for(let line of recipe.ingredients){
-  line=line.trim().replace(/\s+/g,' ')
+  const fractions={'½':'1/2','¼':'1/4','¾':'3/4','⅓':'1/3','⅔':'2/3','⅛':'1/8','⅜':'3/8','⅝':'5/8','⅞':'7/8'}
+  line=line.replace(/[½¼¾⅓⅔⅛⅜⅝⅞]/g,x=>' '+fractions[x]+' ').replace(/^(\d+)(g|kg|ml|oz|lb)\b/i,'$1 $2').trim().replace(/\s+/g,' ')
   if(!line)continue
   const match=line.match(/^(?:(\d+) )?(\d+(?:\.\d+)?)(?:\/(\d+))? (.+)$/)
   const name=match?match[4]:line

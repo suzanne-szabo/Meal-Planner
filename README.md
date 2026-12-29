@@ -2,7 +2,7 @@
 
 Run `python -m http.server 3000` here and open http://localhost:3000 or publish the root of this directory with GitHub Pages. No build step.
 
-Choose a day and press Add beside a recipe. Click a recipe name in Recipes to edit it. Each recipe makes one batch. Use consistent ingredient names and units such as "1/2 cup rice". Matching names and units combine. Aisles are estimates. The importer reads schema.org Recipe JSON-LD in accessible pages or saved HTML. Review before saving.
+Choose a day and press Add beside a recipe. Drag a recipe onto any day or use Add. Click a recipe name to view its card and edit the original. Set 1×, 2× or 3× per dinner. The planned card and list scale leading quantities, leaving instruction text unchanged. Toggle On list to exclude a meal. Drag it onto Shopping list to include it again. Use consistent ingredient names and units such as "1/2 cup rice". Matching names and units combine. Aisles are estimates. The importer reads schema.org Recipe JSON-LD in accessible pages or saved HTML. Review before saving.
 
 ## Optional personal Firebase setup
 

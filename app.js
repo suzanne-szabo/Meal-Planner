@@ -36,39 +36,97 @@ function aisle(line){
  return /tomato|lemon|spinach|basil|onion|cucumber|garlic|carrot|apple|potato|lettuce/i.test(line)?'Produce':/milk|cheese|egg|butter|yogurt/i.test(line)?'Dairy & eggs':/beef|chicken|pork|salmon/i.test(line)?'Meat & seafood':/bread|sourdough|bun\b/i.test(line)?'Bakery':'Pantry & other'
 }
 function render(){
- const w=week(),items=groceries(Object.values(w.menu).map(i=>data.recipes[i]))
+ const w=week()
+ w.batch??={}
+ w.skip??={}
+ const meals=Object.entries(w.menu).flatMap(([i,id])=>w.skip[i]?[]:Array(w.batch[i]||1).fill(data.recipes[id]))
+ const items=groceries(meals)
  const fmt=i=>date(i).toLocaleDateString('en-US',{month:'short',day:'numeric'})
  el('range').textContent=fmt(0)+' – '+fmt(6)+', '+date(6).getFullYear()
- el('title').textContent=shopping?'Shopping list':'This week’s menu'
- if(offset&&!shopping)el('title').textContent='Weekly menu'
- plan.className=shopping?'':'active';shop.className=shopping?'active':''
- shop.textContent='Shopping list · '+items.length
+ el('title').textContent=offset?'Weekly menu':'This week’s menu'
+ content.innerHTML=`<article><div class="bar"><h2>Dinners</h2><small>${Object.keys(w.menu).length} of 7 planned</small></div>
+ ${Array.from({length:7},(_,i)=>{
+ const r=data.recipes[w.menu[i]]
+ return `<div data-slot="${i}" class="row slot ${day===i?'selected':''}">
+ <button class="date plain" data-day="${i}">${date(i).toLocaleDateString('en-US',{weekday:'short'})} ${date(i).getDate()}</button>
+ ${r?`<div draggable="true" data-meal="${i}" class="meal">
+ <button class="plain" data-view="${w.menu[i]}" data-from="${i}">⠿  ${escapeText(r.name)}</button>
+ <div><select aria-label="Batch size" data-size="${i}">${[1,2,3].map(n=>`<option value="${n}" ${n===(w.batch[i]||1)?'selected':''}>${n}×</option>`).join('')}</select>
+ <button class="plain" data-list="${i}" title="Toggle shopping list">${w.skip[i]?'+ Add to list':'✓ On list'}</button></div></div>
+ <button aria-label="Remove dinner" data-remove="${i}">×</button>`:`<button class="empty" data-day="${i}">＋ Choose or drop a recipe</button>`}
+ </div>`
+ }).join('')}</article>
+ <article id="book"><nav><button id="plan" class="${shopping?'':'active'}">Recipes</button><button id="shop" class="${shopping?'active':''}">Shopping list · ${items.length}</button></nav><div id="panel"></div></article>`
  if(shopping){
  const groups=Object.groupBy(items,aisle)
- content.innerHTML='<article class="list"><h2>'+items.filter(x=>!w.checked.includes(x)).length+' items left</h2>'+(!items.length?'<p>Choose a dinner in Weekly menu to start your list.</p>':'')+Object.entries(groups).map(([group,lines])=>'<h3>'+group+'</h3>'+lines.map(x=>'<label class="row"><input type="checkbox" value="'+items.indexOf(x)+'" '+(w.checked.includes(x)?'checked':'')+'><span>'+escapeText(x)+'</span></label>').join('')).join('')+'</article>'
+ el('panel').innerHTML='<div class="list"><p>Planned meals are included automatically. Drop an excluded meal here to add it back.</p><h2>'+items.filter(x=>!w.checked.includes(x)).length+' items left</h2>'+Object.entries(groups).map(([group,lines])=>'<h3>'+group+'</h3>'+lines.map(x=>'<label class="row"><input type="checkbox" value="'+items.indexOf(x)+'" '+(w.checked.includes(x)?'checked':'')+'><span>'+escapeText(x)+'</span></label>').join('')).join('')+'</div>'
  content.querySelectorAll('input').forEach(box=>box.onchange=()=>{const x=items[box.value];w.checked=box.checked?[...w.checked,x]:w.checked.filter(y=>y!==x);save();render()})
  return
  }
- content.innerHTML='<article><div class="bar"><h2>Dinners</h2><small>'+Object.keys(w.menu).length+' of 7 planned</small></div>'+Array.from({length:7},(_,i)=>'<div class="row '+(day===i?'selected':'')+'"><b>'+date(i).toLocaleDateString('en-US',{weekday:'short'})+' '+date(i).getDate()+'</b><button class="plain" data-day="'+i+'">'+(data.recipes[w.menu[i]]?escapeText(data.recipes[w.menu[i]].name):'＋ Choose dinner')+'</button>'+(i in w.menu?'<button aria-label="Remove dinner" data-remove="'+i+'">×</button>':'')+'</div>').join('')+'</article><article id="book"><div class="bar"><h2>Recipes</h2><button class="primary" id="add">＋ New recipe</button></div><input id="search" placeholder="Search recipes or ingredients"><p id="target"></p><div id="results"></div></article>'
- el('target').textContent='Add to '+date(day).toLocaleDateString('en-US',{weekday:'long'})
+ el('panel').innerHTML='<div class="bar"><h2>Recipe box</h2><button class="primary" id="add">＋ New recipe</button></div><input id="search" placeholder="Search recipes or ingredients"><small id="target"></small><div id="results"></div>'
+ el('target').textContent='Drag to a day or add to '+date(day).toLocaleDateString('en-US',{weekday:'long'})
  el('search').value=query
  el('search').oninput=e=>{query=e.target.value;filter()}
  el('add').onclick=()=>edit()
  filter()
 }
 function filter(){
- el('results').innerHTML=data.recipes.map((r,i)=>[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase())?'<div class="row"><button class="plain" data-edit="'+i+'">'+escapeText(r.name)+'</button><button data-pick="'+i+'">＋ Add</button></div>':'').join('')||'No matching recipes'
+ el('results').innerHTML=data.recipes.map((r,i)=>[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase())?`<div class="row recipe" draggable="true" data-recipe="${i}"><button class="plain" data-view="${i}">⠿  ${escapeText(r.name)}<small>${r.ingredients.length} ingredients</small></button><button data-pick="${i}">＋ Add</button></div>`:'').join('')||'No matching recipes'
+}
+function assign(i,id){
+ const w=week()
+ w.menu[i]=id
+ delete w.batch[i];delete w.skip[i]
+ day=i
+ for(let j=1;j<7;j++)if(!((i+j)%7 in w.menu)){day=(i+j)%7;break}
+ save();render()
+}
+function view(id,from){
+ const r=data.recipes[id],n=week().batch[from]||1
+ card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>${escapeText(r.name)}</h2><h3>Ingredients · ${n}×</h3><ul>${groceries(Array(n).fill(r)).map(x=>'<li>'+escapeText(x)+'</li>').join('')}</ul><p style="white-space:pre-wrap">${escapeText(r.method||'')}</p><button id="revise">Edit original recipe</button>`
+ el('revise').onclick=()=>{card.close();edit(id)}
+ card.showModal()
 }
 content.onclick=e=>{
- const a=e.target.dataset,w=week()
- if('edit'in a)return edit(+a.edit)
- if('day'in a)day=+a.day
+ const button=e.target.closest('button')
+ if(!button)return
+ const a=button.dataset,w=week()
+ if(button.id==='plan'||button.id==='shop')shopping=button.id==='shop'
+ else if('view'in a)return view(+a.view,a.from)
+ else if('day'in a){day=+a.day;shopping=false}
+ else if('list'in a){w.skip[a.list]=!w.skip[a.list];save()}
  else if('remove'in a){day=+a.remove;delete w.menu[day];save()}
- else if('pick'in a){w.menu[day]=+a.pick;save();for(let j=1;j<7;j++)if(!((day+j)%7 in w.menu)){day=(day+j)%7;break}}
+ else if('pick'in a){assign(day,+a.pick);if(innerWidth<761)el('title').scrollIntoView();return}
  else return
  render()
  if('day'in a)el('book').scrollIntoView({block:'nearest'})
- if('pick'in a&&innerWidth<761)el('title').scrollIntoView()
+}
+content.onchange=e=>{
+ const i=e.target.dataset.size
+ if(i!=null){week().batch[i]=+e.target.value;save();render()}
+}
+let drag
+content.ondragstart=e=>{
+ drag=e.target.dataset
+ e.dataTransfer.setData('text/plain',e.target.innerText)
+}
+function destination(e){
+ return drag?.recipe!=null?e.target.closest('[data-slot]'):drag?.meal!=null?e.target.closest(shopping?'#book':'#shop'):null
+}
+function clearDrop(){document.querySelector('.over')?.classList.remove('over')}
+content.ondragover=e=>{
+ clearDrop()
+ const dest=destination(e)
+ if(dest){e.preventDefault();dest.classList.add('over')}
+}
+content.ondragend=()=>{clearDrop();drag=null}
+content.ondrop=e=>{
+ const dest=destination(e)
+ if(!dest)return
+ e.preventDefault()
+ if(drag.recipe!=null)assign(+dest.dataset.slot,+drag.recipe)
+ else{delete week().skip[drag.meal];shopping=true;save();render()}
+ drag=null
 }
 function fill(r){dish.value=r.name;ingredients.value=r.ingredients.join('\n');method.value=r.method||''}
 function edit(i){
@@ -97,8 +155,6 @@ fetchPage.onclick=()=>loadPage(async()=>{
  return response.text()
 })
 el('file').onchange=e=>loadPage(()=>e.target.files[0].text())
-plan.onclick=()=>{shopping=false;render()}
-shop.onclick=()=>{shopping=true;render()}
 prev.onclick=()=>{offset--;render()}
 next.onclick=()=>{offset++;render()}
 today.onclick=()=>{offset=0;render()}
