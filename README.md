@@ -1,4 +1,4 @@
-# Supper
+# Meal Planner
 
 Run `python -m http.server 3000` here and open http://localhost:3000 or publish the root of this directory with GitHub Pages. No build step.
 

@@ -83,13 +83,14 @@ function render(){
  <button class="date plain" data-day="${i}">${date(i).toLocaleDateString('en-US',{weekday:'short'})}<span>${date(i).getDate()}</span></button>
  <div>${dishes.map(i=>{
  const r=data.recipes[w.menu[i]]
- return `<div data-slot="${i}" class="row slot ${day===i?'selected':''}">
- <div draggable="true" data-meal="${i}" class="meal">
- <button class="plain" data-view="${w.menu[i]}" data-from="${i}">⠿  ${escapeText(r.name)}</button>
- <div><select aria-label="Batch size" data-size="${i}">${[1,2,3].map(n=>`<option value="${n}" ${n===(w.batch[i]||1)?'selected':''}>${n}×</option>`).join('')}</select>
- <button class="plain" data-list="${i}" title="Toggle shopping list">${!w.included[i]?'+ Add to list':'✓ On list'}</button></div></div>
- <button aria-label="Remove dish" data-remove="${i}">×</button>
- </div>`
+ return `<div data-slot="${i}" draggable="true" data-meal="${i}" class="slot meal">
+ <button class="dishName" data-view="${w.menu[i]}" data-from="${i}">${escapeText(r.name)}</button>
+ <div class="dishTools">
+ <select aria-label="Batch size" data-size="${i}">${[1,2,3].map(n=>`<option value="${n}" ${n===(w.batch[i]||1)?'selected':''}>${n}×</option>`).join('')}</select>
+ <button data-shift="${i}" title="Move to another day">Move</button>
+ <button data-list="${i}" aria-pressed="${!!w.included[i]}" title="Toggle shopping list">${w.included[i]?'✓ On list':'+ Add to list'}</button>
+ <button aria-label="Remove dish" title="Remove from this day" data-remove="${i}">×</button>
+ </div></div>`
  }).join('')}
 
  <button class="empty append" data-slot="${next}" data-day="${i}">${dishes.length?'＋ Add another dish':'＋ Choose or drop a recipe'}</button>
@@ -135,6 +136,25 @@ function view(id,from){
  }
  card.showModal()
 }
+function moveDish(from,to){
+ const w=week()
+ if(from%7===to)return
+ const target=appendSlot(w,to)
+ for(const field of [w.menu,w.batch,w.included]){
+ if(from in field)field[target]=field[from]
+ else delete field[target]
+ delete field[from]
+ }
+ day=to
+ save();render()
+}
+function chooseDay(from){
+ card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>Move dish</h2>
+ <p>${escapeText(data.recipes[week().menu[from]].name)}</p>
+ <div class="dayChoices">${Array.from({length:7},(_,d)=>`<button data-to="${d}" ${from%7===d?'disabled':''}>${date(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</button>`).join('')}</div>`
+ card.querySelectorAll('[data-to]').forEach(btn=>btn.onclick=()=>{card.close();moveDish(from,+btn.dataset.to)})
+ card.showModal()
+}
 content.onclick=e=>{
  const button=e.target.closest('button')
  if(!button)return
@@ -143,6 +163,7 @@ content.onclick=e=>{
  else if('view'in a)return view(+a.view,a.from)
  else if('day'in a){day=+a.day;shopping=false}
  else if('list'in a){w.included[a.list]=!w.included[a.list];save()}
+ else if('shift'in a)return chooseDay(+a.shift)
  else if('remove'in a){day=a.remove%7;delete w.menu[a.remove];delete w.included[a.remove];delete w.batch[a.remove];save()}
  else if('pick'in a){assign(appendSlot(w,day),+a.pick);if(innerWidth<761)el('title').scrollIntoView();return}
  else return
@@ -162,7 +183,12 @@ function destination(e){
 
  if(drag?.grocery!=null)return e.target.closest('[data-grocery],[data-group]')
  if(drag?.recipe!=null)return e.target.closest('[data-slot],[data-append]')
- return drag?.meal!=null?e.target.closest(shopping?'#book':'#shop'):null
+ if(drag?.meal!=null){
+ const dinner=e.target.closest('[data-append]')
+ if(dinner)return +dinner.dataset.append%7===+drag.meal%7?null:dinner
+ return e.target.closest(shopping?'#book':'#shop')
+ }
+ return null
 }
 function clearDrop(){document.querySelector('.over')?.classList.remove('over','before')}
 content.ondragover=e=>{
@@ -181,6 +207,7 @@ content.ondrop=e=>{
  moveGrocery(+drag.grocery,dest,e.clientY>rect.top+rect.height/2)
  }
  else if(drag.recipe!=null)assign(Number(dest.dataset.slot??dest.dataset.append),+drag.recipe)
+ else if(dest.dataset.append!=null)moveDish(+drag.meal,+dest.dataset.append%7)
  else{week().included[drag.meal]=true;shopping=true;save();render()}
  drag=null
 }
