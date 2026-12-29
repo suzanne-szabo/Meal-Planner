@@ -35,7 +35,16 @@ function week(){
 function aisle(line){
  return /tomato|lemon|spinach|basil|onion|cucumber|garlic|carrot|apple|potato|lettuce/i.test(line)?'Produce':/milk|cheese|egg|butter|yogurt/i.test(line)?'Dairy & eggs':/beef|chicken|pork|salmon/i.test(line)?'Meat & seafood':/bread|sourdough|bun\b/i.test(line)?'Bakery':'Pantry & other'
 }
+
+function slots(w,d){
+ return Object.keys(w.menu).map(Number).filter(k=>k%7===d)
+}
+function appendSlot(w,d){
+ const last=slots(w,d).at(-1)
+ return last==null?d:last+7
+}
 function render(){
+ const scroll=shopping?el('book')?.scrollTop:0
  const w=week()
  w.batch??={}
  w.included??={}
@@ -43,74 +52,72 @@ function render(){
  const meals=Object.entries(w.menu).flatMap(([i,id])=>w.included[i]?Array(w.batch[i]||1).fill(data.recipes[id]):[])
  const keys=[]
  const all=groceries(meals,keys)
- const items=all.filter((_,i)=>!w.excluded.includes(keys[i]))
+
+ w.deleted??=[]
+ const visible=keys.map((_,i)=>i).filter(i=>!w.deleted.includes(keys[i]))
+ const items=visible.filter(i=>!w.excluded.includes(keys[i]))
  const fmt=i=>date(i).toLocaleDateString('en-US',{month:'short',day:'numeric'})
  el('range').textContent=fmt(0)+' – '+fmt(6)+', '+date(6).getFullYear()
  el('title').textContent=offset?'Weekly menu':'This week’s menu'
- content.innerHTML=`<article><div class="bar"><h2>Dinners</h2><small>${Object.keys(w.menu).filter(k=>k<7).length} of 7 planned</small></div>
+ content.innerHTML=`<article><div class="bar"><h2>Dinners</h2><small>${new Set(Object.keys(w.menu).map(k=>k%7)).size} of 7 planned</small></div>
  ${Array.from({length:7},(_,i)=>{
- // Main slots are 0–6. Each additional side is one multiple of seven above its day.
- const sides=Object.keys(w.menu).map(Number).filter(k=>k>=7&&k%7===i)
- let next=i+7
- while(next in w.menu)next+=7
- return `<section class="dinner ${day%7===i?'current':''}">
+
+ const dishes=slots(w,i)
+ const next=appendSlot(w,i)
+ return `<section data-append="${next}" class="dinner ${day%7===i?'current':''}">
  <button class="date plain" data-day="${i}">${date(i).toLocaleDateString('en-US',{weekday:'short'})}<span>${date(i).getDate()}</span></button>
- <div>${[i,...sides].map(i=>{
+ <div>${dishes.map(i=>{
  const r=data.recipes[w.menu[i]]
  return `<div data-slot="${i}" class="row slot ${day===i?'selected':''}">
- ${sides.length?`<small>${i<7?'Main':'Side'}</small>`:''}
- ${r?`<div draggable="true" data-meal="${i}" class="meal">
+ <div draggable="true" data-meal="${i}" class="meal">
  <button class="plain" data-view="${w.menu[i]}" data-from="${i}">⠿  ${escapeText(r.name)}</button>
  <div><select aria-label="Batch size" data-size="${i}">${[1,2,3].map(n=>`<option value="${n}" ${n===(w.batch[i]||1)?'selected':''}>${n}×</option>`).join('')}</select>
  <button class="plain" data-list="${i}" title="Toggle shopping list">${!w.included[i]?'+ Add to list':'✓ On list'}</button></div></div>
- <button aria-label="Remove dish" data-remove="${i}">×</button>`:`<button class="empty" data-day="${i}">＋ Choose or drop a recipe</button>`}
+ <button aria-label="Remove dish" data-remove="${i}">×</button>
  </div>`
  }).join('')}
- ${i in w.menu?`<button class="side" data-slot="${next}" data-day="${next}">${day===next?'Drop a side here':'＋ Add side'}</button>`:''}
+
+ <button class="empty append" data-slot="${next}" data-day="${i}">${dishes.length?'＋ Add another dish':'＋ Choose or drop a recipe'}</button>
  </div></section>`
  }).join('')}</article>
  <article id="book"><nav><button id="plan" class="${shopping?'':'active'}">Recipes</button><button id="shop" class="${shopping?'active':''}">Shopping list · ${items.length}</button></nav><div id="panel"></div></article>`
  if(shopping){
- const groups=Object.groupBy(items,aisle)
- const hidden=all.filter((_,i)=>w.excluded.includes(keys[i]))
- function line(x,restore=false){
- const n=all.indexOf(x)
- return `<div class="grocery"><label class="row">${restore?'':`<input type="checkbox" value="${items.indexOf(x)}" ${w.checked.includes(x)?'checked':''}>`}<span>${escapeText(x)}</span></label><button class="plain" data-exclude="${n}">${restore?'Restore':'Exclude'}</button></div>`
- }
- el('panel').innerHTML=`<div class="list"><p>Drag a main or side here, or tap “Add to list” on a dish.</p>
- <h2>${items.filter(x=>!w.checked.includes(x)).length} items left</h2>
- ${Object.entries(groups).map(([group,lines])=>`<h3>${group}</h3>${lines.map(x=>line(x)).join('')}`).join('')}
- ${hidden.length?'<h3>Excluded this week</h3>'+hidden.map(x=>line(x,true)).join(''):''}</div>`
- content.querySelectorAll('[data-exclude]').forEach(button=>button.onclick=()=>{
- const key=keys[button.dataset.exclude]
- w.excluded=w.excluded.includes(key)?w.excluded.filter(x=>x!==key):[...w.excluded,key]
- save();render()
- })
- content.querySelectorAll('input').forEach(box=>box.onchange=()=>{const x=items[box.value];w.checked=box.checked?[...w.checked,x]:w.checked.filter(y=>y!==x);save();render()})
+
+ renderGroceries(w,all,keys,items,visible.filter(i=>w.excluded.includes(keys[i])))
+ el('book').scrollTop=scroll||0
  return
  }
  el('panel').innerHTML='<div class="bar"><h2>Recipe box</h2><button class="primary" id="add">＋ New recipe</button></div><input id="search" placeholder="Search recipes or ingredients"><small id="target"></small><div id="results"></div>'
- el('target').textContent='Drag to a day or add to '+date(day%7).toLocaleDateString('en-US',{weekday:'long'})+(day>=7?' · side':' · main')
+ el('target').textContent='Drag to a day or add to '+date(day%7).toLocaleDateString('en-US',{weekday:'long'})
  el('search').value=query
  el('search').oninput=e=>{query=e.target.value;filter()}
  el('add').onclick=()=>edit()
  filter()
 }
 function filter(){
- el('results').innerHTML=data.recipes.map((r,i)=>[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase())?`<div class="row recipe" draggable="true" data-recipe="${i}"><button class="plain" data-view="${i}">⠿  ${escapeText(r.name)}<small>${r.ingredients.length} ingredients</small></button><button data-pick="${i}">＋ Add</button></div>`:'').join('')||'No matching recipes'
+ el('results').innerHTML=data.recipes.map((r,i)=>r&&!r.deleted&&[r.name,...r.ingredients].join(' ').toLowerCase().includes(query.toLowerCase())?`<div class="row recipe" draggable="true" data-recipe="${i}"><button class="plain" data-view="${i}">⠿  ${escapeText(r.name)}<small>${r.ingredients.length} ingredients</small></button><button data-pick="${i}">＋ Add</button></div>`:'').join('')||'No matching recipes'
 }
 function assign(i,id){
  const w=week()
  w.menu[i]=id
  delete w.batch[i];delete w.included[i]
  day=i%7
- for(let j=1;j<7;j++)if(!((i+j)%7 in w.menu)){day=(i+j)%7;break}
  save();render()
 }
 function view(id,from){
  const r=data.recipes[id],n=week().batch[from]||1
- card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>${escapeText(r.name)}</h2><h3>Ingredients · ${n}×</h3><ul>${groceries(Array(n).fill(r)).map(x=>'<li>'+escapeText(x)+'</li>').join('')}</ul><p style="white-space:pre-wrap">${escapeText(r.method||'')}</p><button id="revise">Edit original recipe</button>`
+ card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>${escapeText(r.name)}</h2><h3>Ingredients · ${n}×</h3><ul>${groceries(Array(n).fill(r)).map(x=>'<li>'+escapeText(x)+'</li>').join('')}</ul><p style="white-space:pre-wrap">${escapeText(r.method||'')}</p>${r.deleted?'':`<button id="revise">Edit original recipe</button> <button id="erase" class="danger">Delete recipe</button>`}`
+
+ if(!r.deleted){
+ el('erase').onclick=()=>{
+ const used=Object.values(data.weeks).some(w=>Object.values(w.menu).includes(id))
+ if(!confirm('Delete “'+r.name+'” from your recipe box?'+(used?' Existing plans and shopping lists will keep their copies.':'')))return
+ // Preserve indices referenced by scheduled meals.
+ data.recipes[id]=used?{...r,deleted:true}:null
+ card.close();save();render()
+ }
  el('revise').onclick=()=>{card.close();edit(id)}
+ }
  card.showModal()
 }
 content.onclick=e=>{
@@ -122,7 +129,7 @@ content.onclick=e=>{
  else if('day'in a){day=+a.day;shopping=false}
  else if('list'in a){w.included[a.list]=!w.included[a.list];save()}
  else if('remove'in a){day=a.remove%7;delete w.menu[a.remove];delete w.included[a.remove];delete w.batch[a.remove];save()}
- else if('pick'in a){assign(day,+a.pick);if(innerWidth<761)el('title').scrollIntoView();return}
+ else if('pick'in a){assign(appendSlot(w,day),+a.pick);if(innerWidth<761)el('title').scrollIntoView();return}
  else return
  render()
  if('day'in a)el('book').scrollIntoView({block:'nearest'})
@@ -137,20 +144,28 @@ content.ondragstart=e=>{
  e.dataTransfer.setData('text/plain',e.target.innerText)
 }
 function destination(e){
- return drag?.recipe!=null?e.target.closest('[data-slot]'):drag?.meal!=null?e.target.closest(shopping?'#book':'#shop'):null
+
+ if(drag?.grocery!=null)return e.target.closest('[data-grocery],[data-group]')
+ if(drag?.recipe!=null)return e.target.closest('[data-slot],[data-append]')
+ return drag?.meal!=null?e.target.closest(shopping?'#book':'#shop'):null
 }
-function clearDrop(){document.querySelector('.over')?.classList.remove('over')}
+function clearDrop(){document.querySelector('.over')?.classList.remove('over','before')}
 content.ondragover=e=>{
  clearDrop()
  const dest=destination(e)
- if(dest){e.preventDefault();dest.classList.add('over')}
+ if(dest){e.preventDefault();dest.classList.add('over');dest.classList.toggle('before',e.clientY<dest.getBoundingClientRect().top+dest.offsetHeight/2)}
 }
 content.ondragend=()=>{clearDrop();drag=null}
 content.ondrop=e=>{
  const dest=destination(e)
  if(!dest)return
  e.preventDefault()
- if(drag.recipe!=null)assign(+dest.dataset.slot,+drag.recipe)
+
+ if(drag.grocery!=null){
+ const rect=dest.getBoundingClientRect()
+ moveGrocery(+drag.grocery,dest,e.clientY>rect.top+rect.height/2)
+ }
+ else if(drag.recipe!=null)assign(Number(dest.dataset.slot??dest.dataset.append),+drag.recipe)
  else{week().included[drag.meal]=true;shopping=true;save();render()}
  drag=null
 }
@@ -184,4 +199,73 @@ el('file').onchange=e=>loadPage(()=>e.target.files[0].text())
 prev.onclick=()=>{day=0;offset--;render()}
 next.onclick=()=>{day=0;offset++;render()}
 today.onclick=()=>{day=0;offset=0;render()}
+let moveGrocery
+function renderGroceries(w,all,keys,items,hidden){
+ const aisles=['Produce','Dairy & eggs','Meat & seafood','Bakery','Pantry & other']
+ w.order??=[]
+ w.aisles??={}
+ const rank=i=>w.order.includes(keys[i])?w.order.indexOf(keys[i]):Infinity
+ const group=i=>w.aisles[keys[i]]??aisles.indexOf(aisle(all[i]))
+ const groups=aisles.map((_,g)=>items.filter(i=>group(i)===g).sort((a,b)=>rank(a)-rank(b)))
+ function commit(){save();render()}
+ function move(i,g,pos){
+ const source=groups[group(i)]
+ source.splice(source.indexOf(i),1)
+ groups[g].splice(pos,0,i)
+ w.aisles[keys[i]]=g
+ w.order=groups.flat().map(n=>keys[n])
+ commit()
+ }
+ moveGrocery=(i,dest,after)=>{
+ const target=dest.closest('[data-grocery]')
+ const g=+dest.closest('[data-group]').dataset.group
+ if(target&&+target.dataset.grocery===i)return
+ const others=groups[g].filter(n=>n!==i)
+ move(i,g,target?others.indexOf(+target.dataset.grocery)+Number(after):others.length)
+ }
+ function line(i,excluded=false){
+ return `<div class="grocery" ${excluded?'':`draggable="true" data-grocery="${i}"`}>
+ <label class="row">${excluded?'':`⠿ <input type="checkbox" value="${i}" ${w.checked.includes(all[i])?'checked':''}>`}<span>${escapeText(all[i])}</span></label>
+ <div class="actions">${excluded?'':`<button data-move="${i}">Move</button>`}<button data-exclude="${i}">${excluded?'Restore':'Exclude'}</button><button class="danger" data-delete="${i}">Delete</button></div></div>`
+ }
+ const panel=el('panel')
+ panel.innerHTML=`<div class="list"><p>Drag dishes here to shop. Drag groceries to reorder or use Move to change aisles.</p>
+ <h2>${items.filter(i=>!w.checked.includes(all[i])).length} items left</h2>
+ ${groups.map((ids,g)=>ids.length?`<section data-group="${g}"><h3>${aisles[g]}</h3>${ids.map(i=>line(i)).join('')}</section>`:'').join('')}
+ ${hidden.length?'<h3>Excluded this week</h3>'+hidden.map(i=>line(i,true)).join(''):''}</div>`
+ panel.onchange=e=>{
+ const x=all[e.target.value]
+ w.checked=e.target.checked?[...w.checked,x]:w.checked.filter(y=>y!==x)
+ commit()
+ }
+ panel.onclick=e=>{
+ const a=e.target.dataset
+ if(a.exclude!=null){
+ const k=keys[a.exclude]
+ w.excluded=w.excluded.includes(k)?w.excluded.filter(x=>x!==k):[...w.excluded,k]
+ commit()
+ }else if(a.delete!=null){
+ const i=+a.delete
+ if(!confirm('Delete “'+all[i]+'” from this week’s list? This applies to all dishes this week. Recipes stay unchanged.'))return
+ w.deleted.push(keys[i])
+ w.checked=w.checked.filter(x=>x!==all[i])
+ commit()
+ }else if(a.move!=null){
+ const i=+a.move
+ card.innerHTML=`<button class="close" onclick="card.close()">×</button><h2>Move ${escapeText(all[i])}</h2>
+ <label>Aisle <select id="aisleChoice">${aisles.map((name,g)=>`<option value="${g}">${name}</option>`).join('')}</select></label>
+ <label>Position <select id="positionChoice"></select></label><button class="primary" id="applyMove">Move item</button>`
+ const choice=el('aisleChoice'),pos=el('positionChoice')
+ choice.value=group(i)
+ choice.onchange=()=>{
+ const ids=groups[choice.value].filter(n=>n!==i)
+ pos.innerHTML=ids.map(n=>'<option>Before '+escapeText(all[n])+'</option>').join('')+'<option>Last in aisle</option>'
+ pos.selectedIndex=+choice.value===group(i)?groups[group(i)].indexOf(i):ids.length
+ }
+ choice.onchange()
+ el('applyMove').onclick=()=>{card.close();move(i,+choice.value,pos.selectedIndex)}
+ card.showModal()
+ }
+ }
+}
 render()

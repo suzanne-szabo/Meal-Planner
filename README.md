@@ -2,7 +2,7 @@
 
 Run `python -m http.server 3000` here and open http://localhost:3000 or publish the root of this directory with GitHub Pages. No build step.
 
-Choose a day and press Add beside a recipe. Drag a recipe onto any day or use Add. Click a recipe name to view its card and edit the original. Set 1×, 2× or 3× per dinner. The planned card and list scale leading quantities, leaving instruction text unchanged. Drag each dish separately to Shopping list or tap Add to list. Drop recipes on Add side to plan optional sides. Exclude hides a combined ingredient for this week across dishes and batch sizes. Restore brings it back. Matching names and units combine. Aisles are estimates. The importer reads schema.org Recipe JSON-LD in accessible pages or saved HTML. Review before saving.
+Choose a day and press Add beside a recipe. Drag a recipe onto any day or use Add. Click a recipe name to view its card and edit the original. Set 1×, 2× or 3× per dish. The planned card and list scale leading quantities, leaving instruction text unchanged. Drag each dish separately to Shopping list or tap Add to list. Drop on Add another dish to append or directly on a dish to replace it. Delete recipes inside their cards. Scheduled copies stay in place. Move groceries by dragging or choosing Move. Grocery deletion and ordering apply to the current week. Exclude hides a combined ingredient for this week across dishes and batch sizes. Restore brings it back. Matching names and units combine. Aisles are estimates. The importer reads schema.org Recipe JSON-LD in accessible pages or saved HTML. Review before saving.
 
 ## Optional personal Firebase setup
 
